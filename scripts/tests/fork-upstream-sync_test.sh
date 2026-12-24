@@ -55,7 +55,22 @@ no_extra_refs() {
 
 plan
 grep -qx 'changed=false' "$GITHUB_OUTPUT"
+grep -qx 'verify=false' "$GITHUB_OUTPUT"
 [[ "$(main_sha)" == "$fork_sha" ]]
+
+# Trial validation still requests a check if upstream is already contained.
+reset_runner
+printf 'no-op PR trial\n' > pr-no-op
+git add pr-no-op
+git commit -qm trial-no-op
+trial_tree="$(git rev-parse HEAD^{tree})"
+: > "$GITHUB_OUTPUT"
+SYNC_MODE=trial bash "$script" > "$work/sync.log" 2>&1
+grep -qx 'changed=false' "$GITHUB_OUTPUT"
+grep -qx 'verify=true' "$GITHUB_OUTPUT"
+grep -qx "tree=$trial_tree" "$GITHUB_OUTPUT"
+[[ "$(main_sha)" == "$fork_sha" ]]
+no_extra_refs
 
 cd "$work/source"
 git checkout -q main
@@ -68,6 +83,7 @@ cd "$work/runner"
 
 plan
 read_plan
+grep -qx 'verify=true' "$GITHUB_OUTPUT"
 [[ "$EXPECTED_FORK_SHA" == "$fork_sha" && "$EXPECTED_UPSTREAM_SHA" == "$upstream_sha" ]]
 [[ "$(git rev-parse HEAD^{tree})" == "$EXPECTED_TREE" ]]
 [[ "$(git show -s --format=%P HEAD)" == "$fork_sha $upstream_sha" ]]

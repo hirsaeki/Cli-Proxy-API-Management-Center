@@ -48,7 +48,15 @@ fi
 
 if git merge-base --is-ancestor "$upstream_sha" "$fork_sha"; then
   report "Main already contains the upstream tip."
-  if [[ "$SYNC_MODE" != apply ]]; then output changed false; fi
+  if [[ "$SYNC_MODE" == trial ]]; then
+    # A no-op trial still verifies the checked-out PR merge tree.
+    output changed false
+    output verify true
+    output tree "$(git rev-parse HEAD^{tree})"
+  elif [[ "$SYNC_MODE" == plan ]]; then
+    output changed false
+    output verify false
+  fi
   exit 0
 fi
 
@@ -73,6 +81,7 @@ fi
 
 if [[ "$SYNC_MODE" != apply ]]; then
   output changed true
+  output verify true
   output fork_sha "$fork_sha"
   output upstream_sha "$upstream_sha"
   output tree "$merged_tree"
