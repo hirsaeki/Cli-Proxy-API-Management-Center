@@ -1,34 +1,99 @@
-name: Propose upstream sync
+name: Sync Management Center fork with upstream
 
 on:
   schedule:
-    - cron: '37 3 * * *'
+    - cron: '37 */4 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/fork-sync-upstream.yml'
+      - 'scripts/fork-upstream-sync.sh'
+      - 'scripts/tests/fork-upstream-sync_test.sh'
 
 permissions: {}
 
 concurrency:
-  group: management-center-upstream-sync
+  group: management-center-upstream-sync-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
   cancel-in-progress: false
 
+env:
+  SYNC_UPSTREAM_URL: https://github.com/router-for-me/Cli-Proxy-API-Management-Center.git
+
 jobs:
-  propose:
-    if: github.repository == 'hirsaeki/Cli-Proxy-API-Management-Center' && github.ref == 'refs/heads/main'
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify sync logic against local fixtures
+        run: bash scripts/tests/fork-upstream-sync_test.sh
+
+  prepare:
+    needs: fixtures
+    if: github.repository == 'hirsaeki/Cli-Proxy-API-Management-Center' && (github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      fork_sha: ${{ steps.plan.outputs.fork_sha }}
+      upstream_sha: ${{ steps.plan.outputs.upstream_sha }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
+          fetch-depth: 0
+          fetch-tags: false
+          persist-credentials: false
+      - name: Plan merge
+        id: plan
+        env:
+          SYNC_MODE: ${{ github.event_name == 'pull_request' && 'trial' || 'plan' }}
+        run: bash scripts/fork-upstream-sync.sh
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: steps.plan.outputs.verify == 'true'
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.plan.outputs.verify == 'true'
+        with:
+          bun-version: '1.4.3'
+      - name: Verify merged tree
+        if: steps.plan.outputs.verify == 'true'
+        env:
+          EXPECTED_TREE: ${{ steps.plan.outputs.tree }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          bun install --frozen-lockfile
+          bun run verify
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          test -s dist/index.html
+
+  sync:
+    needs: prepare
+    if: github.repository == 'hirsaeki/Cli-Proxy-API-Management-Center' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.prepare.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ needs.prepare.outputs.fork_sha }}
           fetch-depth: 0
           fetch-tags: false
-      - name: Verify sync logic against local fixtures
-        run: bash scripts/tests/fork-upstream-sync_test.sh
-      - name: Propose review-only sync
+      - name: Apply the verified merge
         env:
-          GH_TOKEN: ${{ github.token }}
-          SYNC_REPOSITORY: hirsaeki/Cli-Proxy-API-Management-Center
-          SYNC_UPSTREAM_URL: https://github.com/router-for-me/Cli-Proxy-API-Management-Center.git
+          SYNC_MODE: apply
+          EXPECTED_FORK_SHA: ${{ needs.prepare.outputs.fork_sha }}
+          EXPECTED_UPSTREAM_SHA: ${{ needs.prepare.outputs.upstream_sha }}
+          EXPECTED_TREE: ${{ needs.prepare.outputs.tree }}
         run: bash scripts/fork-upstream-sync.sh
