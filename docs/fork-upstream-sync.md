@@ -1,27 +1,29 @@
 # Management Center fork upstream sync
 
-The workflow proposes a draft pull request from an integration branch when
-`router-for-me/Cli-Proxy-API-Management-Center:main` advances. It runs daily at
-03:37 UTC and can also be started manually from this fork's `main`. Nothing runs
-until the workflow is on the default branch and GitHub Actions is enabled.
+The workflow follows `router-for-me/Cli-Proxy-API-Management-Center:main`
+every four hours (minute 37 UTC) and supports manual dispatch from this fork's
+`main`. It mirrors the CPA fork's PR-less scheduled sync policy.
 
-- If the tips are already in sync, no branch or PR is created.
-- If a merge conflicts or would change upstream workflow files, the job fails
-  with a run summary. Resolve or review those changes on a separate branch.
-- No incoming code is executed by the sync job. It tests the trusted sync
-  script against local fixtures, then proposes a merge for human review.
-- An open sync PR is left unchanged. After review, choose **Create a merge
-  commit**, not squash or rebase, so future runs can recognize upstream
-  ancestry. Never close a PR simply to keep it up to date; finish review
-  first and let the next run pick up subsequent upstream commits.
+- Already contained: no changes, commits, PRs or tags are published.
+- Clean merge: validate the exact candidate in a read-only job using the
+  pinned Bun version and `bun run verify`; recompute the tree and update main
+  with a normal, non-force push in a separate write job. Both tips and the
+  tree must still match the validated snapshot.
+- Conflict or upstream workflow/local action changes: fail closed with the
+  exact tips in the run summary. For a conflict, prepare a separate PR
+  containing only the minimum fork-specific prevention changes. After its
+  review and CI, the next scheduled run imports upstream without a sync PR.
+  Review upstream workflow changes separately; never bypass fork policy.
+- No incoming scripts run in the write job. Only the checked-out script from
+  the expected fork main executes there. Concurrent advances or verification
+  failures stop the push.
 
-The workflow uses only the repository's built-in `GITHUB_TOKEN`, scoped to
-contents and pull requests in its one job. GitHub's repository policy may
-block automatic PR creation. The integration branch and compare link in the
-run summary let a maintainer create the draft manually. If GitHub requires
-approval for the resulting PR CI, choose **Approve workflows to run** on the
-PR before reviewing CI. Do not merge without reviewing the changes and CI.
+The built-in `GITHUB_TOKEN` needs contents write only in the final job;
+no Actions pull-request creation permission or personal token is required.
+Branch protection is respected. A push with this token does not trigger
+other workflows, so the candidate verification is performed before the push.
+PRs changing the sync logic also run its isolated fixtures.
 
-This does not change the release process, create tags, or publish
-`management.html`. The existing tag-triggered release process remains a
-separate operation.
+No release tags or HTML assets are published by sync. The existing manual
+`Publish Management Center fork` workflow remains the clone-free separate
+release path, including verification and publication of `management.html`.
