@@ -34,7 +34,7 @@ jobs:
 
   prepare:
     needs: fixtures
-    if: github.repository == 'hirsaeki/Cli-Proxy-API-Management-Center' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: github.repository == 'hirsaeki/Cli-Proxy-API-Management-Center' && (github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -47,14 +47,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: refs/heads/main
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'refs/heads/main' }}
           fetch-depth: 0
           fetch-tags: false
           persist-credentials: false
       - name: Plan merge
         id: plan
         env:
-          SYNC_MODE: plan
+          SYNC_MODE: ${{ github.event_name == 'pull_request' && 'trial' || 'plan' }}
         run: bash scripts/fork-upstream-sync.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.plan.outputs.changed == 'true'
@@ -73,7 +73,8 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
           bun install --frozen-lockfile
           bun run verify
-          git diff --exit-code
+          test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"
+          test -z "$(git status --porcelain --untracked-files=no)"
           test -s dist/index.html
 
   sync:

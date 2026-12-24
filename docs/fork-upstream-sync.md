@@ -22,7 +22,7 @@ The built-in `GITHUB_TOKEN` needs contents write only in the final job;
 no Actions pull-request creation permission or personal token is required.
 Branch protection is respected. A push with this token does not trigger
 other workflows, so the candidate verification is performed before the push.
-PRs changing the sync logic also run its isolated fixtures.
+PRs changing the sync logic also run its isolated fixtures and verify a trial merge with current upstream, without any push.
 
 No release tags or HTML assets are published by sync. The existing manual
 `Publish Management Center fork` workflow remains the clone-free separate

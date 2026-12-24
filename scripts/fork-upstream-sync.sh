@@ -16,7 +16,7 @@ output() {
 }
 
 case "$SYNC_MODE" in
-  plan|apply) ;;
+  plan|trial|apply) ;;
   *) echo 'Invalid sync mode' >&2; exit 1 ;;
 esac
 
@@ -25,7 +25,15 @@ git fetch --no-tags origin "refs/heads/$base"
 fork_sha="$(git rev-parse FETCH_HEAD)"
 git fetch --no-tags "$SYNC_UPSTREAM_URL" "refs/heads/$base"
 upstream_sha="$(git rev-parse FETCH_HEAD)"
-if [[ "$(git rev-parse HEAD)" != "$fork_sha" ]]; then
+if [[ "$SYNC_MODE" == trial ]]; then
+  # A PR trial runs with read-only credentials. Validate the checked-out PR
+  # merge commit against the current upstream, without publishing anything.
+  if ! git merge-base --is-ancestor "$fork_sha" HEAD; then
+    report "The PR trial does not contain current fork main; refresh the PR."
+    exit 1
+  fi
+  fork_sha="$(git rev-parse HEAD)"
+elif [[ "$(git rev-parse HEAD)" != "$fork_sha" ]]; then
   report "Main advanced since checkout. Retry on the next run."
   exit 1
 fi
@@ -40,7 +48,7 @@ fi
 
 if git merge-base --is-ancestor "$upstream_sha" "$fork_sha"; then
   report "Main already contains the upstream tip."
-  if [[ "$SYNC_MODE" == plan ]]; then output changed false; fi
+  if [[ "$SYNC_MODE" != apply ]]; then output changed false; fi
   exit 0
 fi
 
@@ -63,7 +71,7 @@ else
         commit-tree "$merged_tree" -p "$fork_sha" -p "$upstream_sha")"
 fi
 
-if [[ "$SYNC_MODE" == plan ]]; then
+if [[ "$SYNC_MODE" != apply ]]; then
   output changed true
   output fork_sha "$fork_sha"
   output upstream_sha "$upstream_sha"

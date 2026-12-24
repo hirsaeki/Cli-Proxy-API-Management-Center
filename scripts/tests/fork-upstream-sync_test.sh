@@ -76,6 +76,20 @@ read_plan
 [[ "$(main_sha)" == "$fork_sha" ]]
 no_extra_refs
 
+# A PR trial can verify a local candidate diverged from fork main, but
+# never publishes it or changes a remote ref.
+reset_runner
+printf 'PR-only trial\n' > pr-only
+git add pr-only
+git commit -qm trial-only
+trial_sha="$(git rev-parse HEAD)"
+: > "$GITHUB_OUTPUT"
+SYNC_MODE=trial bash "$script" > "$work/sync.log" 2>&1
+[[ "$(git show -s --format=%P HEAD)" == "$trial_sha $upstream_sha" ]]
+[[ "$(cat pr-only)" == 'PR-only trial' && "$(cat fork-feature)" == 'Global, US, EU' ]]
+[[ "$(main_sha)" == "$fork_sha" ]]
+no_extra_refs
+
 valid_tree="$EXPECTED_TREE"
 export EXPECTED_TREE=0000000000000000000000000000000000000000
 if apply; then echo 'Expected tree mismatch rejection'; exit 1; fi
